@@ -1,2 +1,20 @@
+# Einheitliche Zeilenenden auf Windows, Linux und macOS:
+# Im Repository (Index) liegt immer LF. Beim Auschecken gilt:
+#   - Standard: LF
+#   - Windows-Skripte (.cmd, .bat, .ps1): CRLF
+* text=auto eol=lf
+
 /mvnw text eol=lf
+*.sh  text eol=lf
 *.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Binaerdateien nie anfassen
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.jar   binary
+*.class binary
+*.zip   binary
