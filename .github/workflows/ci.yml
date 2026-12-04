@@ -6,6 +6,15 @@ name: CI
 # Automatisch bei push / Pull Request aktivieren: die drei Zeilen unten einkommentieren.
 on:
   workflow_dispatch:
+    inputs:
+      all_tests:
+        description: "Alle Tests ausfuehren (sonst nur die von Aenderungen betroffenen)"
+        type: boolean
+        default: false
+      tests:
+        description: "Nur diese Tests, z. B. RestaurantControllerTest UserServiceDiffblueTest (leer = automatisch)"
+        type: string
+        default: ""
   # pull_request:
   # push:
   #   branches: [main]
@@ -33,6 +42,8 @@ jobs:
     steps:
       - name: Code auschecken
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0            # volle Historie: ci/SelectTests.java vergleicht mit main
 
       - name: Java einrichten (mit Maven-Cache)
         uses: actions/setup-java@v4
@@ -41,10 +52,19 @@ jobs:
           java-version: '25'        # muss zu <java.version> in der pom.xml passen
           cache: maven
 
-      # Genau dasselbe Skript wie lokal: Java prüfen -> Zeilenenden prüfen -> mvnw verify
+      # Genau dasselbe Skript wie lokal: Java prüfen -> Zeilenenden prüfen -> Testauswahl -> mvnw verify
+      # Auf GitHub gibt es keinen "letzten grünen Lauf": verglichen wird mit main (Pull Request: mit dem Ziel-Branch).
       # (die Tests laufen mit H2 im Speicher, es wird weder Docker noch PostgreSQL gebraucht)
-      - name: Pipeline ausführen (Zeilenenden + Build + alle Tests)
-        run: bash ci.sh
+      - name: Pipeline ausführen (Zeilenenden + Testauswahl + Build + Tests)
+        env:
+          CI_BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || '' }}
+          ALL_TESTS: ${{ inputs.all_tests }}
+          ONLY_TESTS: ${{ inputs.tests }}
+        run: |
+          args=()
+          if [ "$ALL_TESTS" = "true" ]; then args+=(--all); fi
+          if [ -n "$ONLY_TESTS" ]; then args+=(--test); for t in $ONLY_TESTS; do args+=("$t"); done; fi
+          bash ci.sh "${args[@]}"
 
       - name: Testberichte hochladen
         if: always()

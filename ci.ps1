@@ -2,8 +2,13 @@
 # Fuehrt dieselben Schritte aus wie ci.sh und .github/workflows/ci.yml:
 #   1. Java-Version pruefen
 #   2. Zeilenenden pruefen (LF im Repository)
-#   3. Build + alle Tests (mvnw verify)
-# Start:  .\ci.cmd        (oder)   powershell -ExecutionPolicy Bypass -File .\ci.ps1
+#   3. Testauswahl (ci/SelectTests.java): nur Tests, die von Aenderungen betroffen sind
+#   4. Build + ausgewaehlte Tests (mvnw verify)
+# Start:  .\ci.cmd                      (automatisch: nur betroffene Tests)
+#         .\ci.cmd --all                (alle Tests)
+#         .\ci.cmd --test NAME [NAME]   (nur diese Tests, z. B. RestaurantControllerTest)
+#         .\ci.cmd --help               (alle Optionen)
+# Ohne ci.cmd:  powershell -ExecutionPolicy Bypass -File .\ci.ps1 [Optionen]
 $ErrorActionPreference = 'Stop'
 Set-Location -Path $PSScriptRoot
 $script:Failed = $false
@@ -16,7 +21,7 @@ $onWindows = ($PSVersionTable.PSEdition -ne 'Core') -or $IsWindows
 Write-Host ("Lokale CI-Pipeline auf: " + $(if ($onWindows) { 'Windows' } else { 'Linux/macOS (pwsh)' }))
 
 # ---------- 1. Java ----------
-Step "1/3 Java pruefen"
+Step "1/4 Java pruefen"
 $required = 25
 $m = Select-String -Path 'pom.xml' -Pattern '<java.version>(\d+)</java.version>' | Select-Object -First 1
 if ($m) { $required = [int]$m.Matches[0].Groups[1].Value }
@@ -42,7 +47,7 @@ if ($javaMajor -lt $required) {
 Ok "Java $javaMajor (benoetigt: $required)"
 
 # ---------- 2. Zeilenenden ----------
-Step "2/3 Zeilenenden pruefen"
+Step "2/4 Zeilenenden pruefen"
 if (-not (Test-Path '.gitattributes')) { Fail ".gitattributes fehlt." }
 
 $inRepo = $false
@@ -83,21 +88,69 @@ if ($script:Failed -eq $before) { Ok "Skripte (mvnw, ci.sh) haben LF" }
 
 if ($script:Failed) {
     Write-Host ""
-    Write-Host "Pipeline abgebrochen: Zeilenenden zuerst korrigieren (siehe docs\CI-LOKAL.md)." -ForegroundColor Red
+    Write-Host "Pipeline abgebrochen: Zeilenenden zuerst korrigieren (siehe docs\CI-AUFBAU.md)." -ForegroundColor Red
     exit 1
 }
 
-# ---------- 3. Build + Tests ----------
-Step "3/3 Build und alle Tests (mvnw -B verify)"
-if ($onWindows) { & .\mvnw.cmd -B verify } else { & sh ./mvnw -B verify }
+# ---------- 3. Testauswahl ----------
+Step "3/4 Tests auswaehlen"
+New-Item -ItemType Directory -Force -Path '.ci' | Out-Null
+Remove-Item -Force '.ci\selection.txt' -ErrorAction SilentlyContinue
+# java schreibt Hinweise nach stderr -> in Windows PowerShell 5.1 sonst ein Abbruch
+$prev = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& java ci/SelectTests.java @args
+$selRc = $LASTEXITCODE
+$ErrorActionPreference = $prev
+if ($selRc -eq 2) {
+    Write-Host ""
+    Write-Host "Pipeline abgebrochen: ungueltige Angabe (siehe oben)." -ForegroundColor Red
+    exit 2
+}
+if ($selRc -ne 0) {
+    Write-Host "    Hinweis: Testauswahl fehlgeschlagen (Code $selRc) -> es laufen sicherheitshalber ALLE Tests." -ForegroundColor Yellow
+    Set-Content -Path '.ci\selection.txt' -Value 'ALL|1|' -Encoding ASCII
+}
+if (-not (Test-Path '.ci\selection.txt')) {
+    # --help, --list oder --dry-run: nur Auskunft, nichts bauen
+    exit 0
+}
+$sel = (Get-Content '.ci\selection.txt' -TotalCount 1) -split '\|', 3
+$mode = $sel[0]
+$mark = $sel[1]
+$tests = if ($sel.Count -ge 3) { $sel[2] } else { '' }
+
+# ---------- 4. Build + Tests ----------
+$mvnArgs = @('-B', 'verify')
+switch ($mode) {
+    'ALL' {
+        Step "4/4 Build und alle Tests (mvnw -B verify)"
+        $result = 'alle Tests haben funktioniert'
+    }
+    'TESTS' {
+        Step "4/4 Build und ausgewaehlte Tests (mvnw -B verify -Dtest=...)"
+        $mvnArgs += @("-Dtest=$tests", '-Dsurefire.failIfNoSpecifiedTests=false')
+        $result = 'ausgewaehlte Tests haben funktioniert'
+    }
+    default {
+        Step "4/4 Build ohne Tests (keine Aenderung betrifft einen Test)"
+        $mvnArgs += '-DskipTests'
+        $result = 'Build ok, Tests uebersprungen'
+    }
+}
+if ($onWindows) { & .\mvnw.cmd @mvnArgs } else { & sh ./mvnw @mvnArgs }
 if ($LASTEXITCODE -ne 0) {
     Write-Host ""
     Write-Host "Pipeline FEHLGESCHLAGEN (Maven Exit-Code $LASTEXITCODE). Berichte: target\surefire-reports" -ForegroundColor Red
     exit $LASTEXITCODE
 }
 
+# Nur wenn alles gruen war: Stand merken (der naechste Lauf vergleicht damit).
+# Bei --test wird nichts gemerkt, weil dort nicht alle Aenderungen geprueft wurden.
+if ($mark -eq '1') { & java ci/SelectTests.java --mark-green }
+
 Write-Host ""
 Write-Host "==============================================" -ForegroundColor Green
-Write-Host " Pipeline erfolgreich: alle Tests haben funktioniert" -ForegroundColor Green
+Write-Host " Pipeline erfolgreich: $result" -ForegroundColor Green
 Write-Host " Testberichte: target\surefire-reports" -ForegroundColor Green
 Write-Host "==============================================" -ForegroundColor Green

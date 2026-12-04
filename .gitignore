@@ -34,3 +34,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Lokale CI (Testauswahl, merkt den letzten gruenen Stand) ###
+.ci/
