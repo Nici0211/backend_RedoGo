@@ -4,6 +4,7 @@ import at.htlkaindorf.backend_redogo.dto.CartDto;
 import at.htlkaindorf.backend_redogo.dto.CartItemDto;
 import at.htlkaindorf.backend_redogo.dto.CartItemType;
 import at.htlkaindorf.backend_redogo.entity.CartItem;
+import at.htlkaindorf.backend_redogo.entity.Coupon;
 import at.htlkaindorf.backend_redogo.entity.ShoppingCart;
 import org.mapstruct.Mapper;
 
@@ -16,7 +17,10 @@ public interface ShoppingCartMapper {
 
     default CartDto toDto(ShoppingCart cart) {
         List<CartItemDto> items = cart.getItems().stream().map(this::toDto).toList();
-        return new CartDto(cart.getId(), cart.getUser().getId(), items, cart.getTotalPrice());
+        Coupon coupon = cart.getActiveCoupon();
+        return new CartDto(cart.getId(), cart.getUser().getId(), items,
+                cart.getPayablePrice(), cart.getTotalPrice(),
+                coupon != null ? coupon.getCode() : null, cart.getDiscountAmount());
     }
 
     default CartDto emptyCart(Long userId) {

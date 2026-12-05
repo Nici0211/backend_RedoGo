@@ -93,3 +93,10 @@ WHERE id IN (1001, 1002, 1003) AND owner_id IS NULL;
 
 UPDATE restaurant SET owner_id = (SELECT id FROM users WHERE email = 'admin2@redogo.at')
 WHERE id IN (1004, 1005, 1006) AND owner_id IS NULL;
+
+-- US3: Gutscheine zum Ausprobieren (discount_type: PERCENT = Prozent, FIXED_AMOUNT = Euro-Betrag)
+INSERT INTO coupon (id, code, discount_type, discount_value, active, valid_until)
+VALUES
+    (1001, 'WILLKOMMEN10', 'PERCENT',      10.00, TRUE, NULL),
+    (1002, 'REDOGO5',      'FIXED_AMOUNT',  5.00, TRUE, NULL)
+ON CONFLICT (code) DO NOTHING;
