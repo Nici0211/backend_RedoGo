@@ -38,4 +38,5 @@ public class Menu {
     @EqualsAndHashCode.Exclude
     @ManyToOne(optional = false, fetch = FetchType.LAZY)
     private Restaurant restaurant;
+
 }
