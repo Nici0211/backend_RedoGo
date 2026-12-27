@@ -141,6 +141,7 @@ public class SelectTests {
                 case "--list", "-l" -> list = true;
                 case "--dry-run", "-n" -> dry = true;
                 case "--mark-green" -> markGreen = true;
+                case "--erfolgreiche" -> { }
                 case "--help", "-h", "/?" -> help = true;
                 case "--base" -> {
                     if (i + 1 >= args.length) throw new UsageError("--base braucht einen Git-Verweis (z. B. main).");
@@ -163,6 +164,11 @@ public class SelectTests {
             throw new UsageError("pom.xml nicht gefunden. Bitte im Projektordner starten: " + ROOT);
         }
         if (all && !names.isEmpty()) throw new UsageError("--all und --test passen nicht zusammen.");
+
+        if (Arrays.asList(args).contains("--erfolgreiche")) {
+            writeSuccessful();
+            return 0;
+        }
 
         if (markGreen) {
             writeSnapshot();
@@ -194,6 +200,40 @@ public class SelectTests {
         }
 
         return auto(srcs, base, dry);
+    }
+
+    /** Schreibt die erfolgreichen Tests des letzten Laufs nach .ci/erfolgreiche-tests.txt. */
+    static void writeSuccessful() throws Exception {
+        Path reports = ROOT.resolve("target/surefire-reports");
+        if (!Files.isDirectory(reports)) return;   // nichts getestet -> alte Liste behalten
+        List<String> ok = new ArrayList<>();
+        int total = 0;
+        List<Path> files;
+        try (Stream<Path> s = Files.list(reports)) {
+            files = s.filter(p -> p.getFileName().toString().matches("TEST-.*\\.xml")).sorted().toList();
+        }
+        var builder = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder();
+        for (Path file : files) {
+            var cases = builder.parse(file.toFile()).getElementsByTagName("testcase");
+            for (int i = 0; i < cases.getLength(); i++) {
+                var t = (org.w3c.dom.Element) cases.item(i);
+                total++;
+                if (t.getElementsByTagName("failure").getLength() == 0
+                        && t.getElementsByTagName("error").getLength() == 0
+                        && t.getElementsByTagName("skipped").getLength() == 0) {
+                    ok.add(t.getAttribute("classname").replaceAll(".*\\.", "") + ": " + t.getAttribute("name"));
+                }
+            }
+        }
+        if (total == 0) return;
+        List<String> lines = new ArrayList<>();
+        lines.add("Letzter Testlauf: " + LocalDateTime.now().format(STAMP));
+        lines.add("Erfolgreich: " + ok.size() + " von " + total + " Tests");
+        lines.add("");
+        lines.addAll(ok);
+        Files.createDirectories(STATE_DIR);
+        Files.write(STATE_DIR.resolve("erfolgreiche-tests.txt"), lines, StandardCharsets.UTF_8);
+        System.out.println("    Erfolgreich: " + ok.size() + " von " + total + " Tests (.ci/erfolgreiche-tests.txt)");
     }
 
     static void addNames(List<String> names, String arg) {

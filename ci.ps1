@@ -138,11 +138,16 @@ switch ($mode) {
         $result = 'Build ok, Tests uebersprungen'
     }
 }
+# nur Ergebnisse von diesem Lauf zaehlen
+Remove-Item -Recurse -Force 'target\surefire-reports' -ErrorAction SilentlyContinue
 if ($onWindows) { & .\mvnw.cmd @mvnArgs } else { & sh ./mvnw @mvnArgs }
-if ($LASTEXITCODE -ne 0) {
+$mvnRc = $LASTEXITCODE
+# Erfolgreiche Tests in .ci festhalten, auch wenn einzelne fehlschlagen
+& java ci/SelectTests.java --erfolgreiche
+if ($mvnRc -ne 0) {
     Write-Host ""
-    Write-Host "Pipeline FEHLGESCHLAGEN (Maven Exit-Code $LASTEXITCODE). Berichte: target\surefire-reports" -ForegroundColor Red
-    exit $LASTEXITCODE
+    Write-Host "Pipeline FEHLGESCHLAGEN (Maven Exit-Code $mvnRc). Berichte: target\surefire-reports" -ForegroundColor Red
+    exit $mvnRc
 }
 
 # Nur wenn alles gruen war: Stand merken (der naechste Lauf vergleicht damit).

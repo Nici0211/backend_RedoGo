@@ -97,23 +97,29 @@ fi
 IFS='|' read -r MODE MARK TESTS < .ci/selection.txt
 
 # ---------- 4. Build + Tests ----------
+rm -rf target/surefire-reports   # nur Ergebnisse von diesem Lauf zaehlen
+RC=0
 case "$MODE" in
   ALL)
     step "4/4 Build und alle Tests (mvnw -B verify)"
-    sh ./mvnw -B verify
+    sh ./mvnw -B verify || RC=$?
     RESULT="alle Tests gruen"
     ;;
   TESTS)
     step "4/4 Build und ausgewaehlte Tests (mvnw -B verify -Dtest=...)"
-    sh ./mvnw -B verify "-Dtest=$TESTS" -Dsurefire.failIfNoSpecifiedTests=false
+    sh ./mvnw -B verify "-Dtest=$TESTS" -Dsurefire.failIfNoSpecifiedTests=false || RC=$?
     RESULT="ausgewaehlte Tests gruen"
     ;;
   *)
     step "4/4 Build ohne Tests (keine Aenderung betrifft einen Test)"
-    sh ./mvnw -B verify -DskipTests
+    sh ./mvnw -B verify -DskipTests || RC=$?
     RESULT="Build ok, Tests uebersprungen"
     ;;
 esac
+
+# Erfolgreiche Tests in .ci festhalten, auch wenn einzelne fehlschlagen
+java ci/SelectTests.java --erfolgreiche || true
+[ "$RC" -eq 0 ] || exit "$RC"
 
 # Nur wenn alles gruen war: Stand merken (der naechste Lauf vergleicht damit).
 # Bei --test wird nichts gemerkt, weil dort nicht alle Aenderungen geprueft wurden.

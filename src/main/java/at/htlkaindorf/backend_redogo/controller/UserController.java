@@ -37,4 +37,5 @@ public class UserController {
     public UserResponseDto updateUser(@PathVariable Long id, @Valid @RequestBody UpdateUserRequestDto dto) {
         return userService.updateUser(id, dto);
     }
+
 }
